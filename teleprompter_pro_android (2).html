@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Teleprompter Pro - Kamera & Rekam</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'sans-serif'] }
+                }
+            }
+        }
+    </script>
+    <style>
+        ::-webkit-scrollbar { width: 5px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 3px; }
+
+        /* Slider sentuh ramah jari Android */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+            width: 100%;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 24px;
+            width: 24px;
+            border-radius: 50%;
+            background: #3b82f6;
+            cursor: pointer;
+            margin-top: -9px;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+            border: 2px solid #ffffff;
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 6px;
+            cursor: pointer;
+            background: #3f3f46;
+            border-radius: 3px;
+        }
+
+        /* Mirror kamera depan agar natural */
+        .video-mirror {
+            transform: scaleX(-1);
+        }
+
+        /* Animasi titik merah berkedip saat merekam */
+        @keyframes recBlink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.25; }
+        }
+        .animate-rec {
+            animation: recBlink 1s infinite;
+        }
+
+        .no-select {
+            -webkit-user-select: none;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+    </style>
+</head>
+<body class="bg-black text-zinc-100 font-sans antialiased h-screen w-screen overflow-hidden flex flex-col">
+
+    <!-- ==================== TAMPILAN 1: EDITOR NASKAH ==================== -->
+    <div id="editor-view" class="flex flex-col h-full w-full bg-zinc-950">
+        <!-- Header Editor -->
+        <header class="flex items-center justify-between px-4 py-3 bg-zinc-900 border-b border-zinc-800 shrink-0">
+            <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center">
+                    <i data-lucide="video" class="w-5 h-5 text-white"></i>
+                </div>
+                <div>
+                    <h1 class="font-bold text-base leading-tight">Teleprompter Kamera</h1>
+                    <p class="text-[11px] text-emerald-400 flex items-center gap-1" id="save-status">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block"></span>
+                        Tersimpan otomatis
+                    </p>
+                </div>
+            </div>
+            <button id="btn-clear-script" class="p-2.5 rounded-xl bg-zinc-800 hover:bg-red-900/60 active:scale-95 transition text-zinc-300" title="Hapus Naskah">
+                <i data-lucide="trash-2" class="w-5 h-5"></i>
+            </button>
+        </header>
+
+        <!-- Area Teks Editor -->
+        <main class="flex-1 p-4 flex flex-col gap-2.5 overflow-hidden">
+            <div class="flex items-center justify-between text-xs text-zinc-400 px-1">
+                <span>Naskah Anda:</span>
+                <span id="word-count" class="font-medium text-zinc-300">0 kata • ~0 dtk</span>
+            </div>
+            <textarea
+                id="script-input"
+                class="flex-1 w-full bg-zinc-900 border border-zinc-800 rounded-2xl p-4 text-zinc-100 text-base leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 resize-none"
+                placeholder="Ketik atau tempel naskah video Anda di sini..."></textarea>
+        </main>
+
+        <!-- Bar Bawah Editor -->
+        <footer class="p-4 bg-zinc-900 border-t border-zinc-800 shrink-0">
+            <div class="flex items-center gap-3 max-w-lg mx-auto">
+                <button id="btn-sample" class="px-4 py-3.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 active:scale-95 transition font-medium text-sm text-zinc-300 shrink-0">
+                    Contoh
+                </button>
+                <button id="btn-open-prompter" class="flex-1 py-3.5 px-5 rounded-2xl bg-blue-600 hover:bg-blue-500 active:scale-[0.98] transition font-bold text-base text-white flex items-center justify-center gap-2 shadow-lg shadow-blue-900/40">
+                    <i data-lucide="camera" class="w-5 h-5"></i>
+                    Simpan & Buka Kamera
+                </button>
+            </div>
+        </footer>
+    </div>
+
+    <!-- ==================== TAMPILAN 2: PROMPTER & KAMERA ==================== -->
+    <div id="prompter-view" class="hidden fixed inset-0 bg-black h-full w-full z-40 no-select overflow-hidden">
+
+        <!-- Layer 1: Live Camera Preview (Full Screen Background) -->
+        <video id="camera-preview" autoplay playsinline muted class="absolute inset-0 w-full h-full object-cover video-mirror bg-black z-0"></video>
+
+        <!-- Layer 2: Overlay Gelap Semi-Transparan (Opasitas bisa diatur) -->
+        <div id="text-backdrop" class="absolute inset-0 pointer-events-none z-10 transition-colors duration-150" style="background-color: rgba(0, 0, 0, 0.45);"></div>
+
+        <!-- Layer 3: Teks Teleprompter Bergulir -->
+        <div id="scroll-container" class="absolute inset-0 overflow-y-scroll z-20 cursor-pointer">
+            <div style="height: 33vh;"></div>
+            <div id="text-wrapper" class="mx-auto px-5" style="max-width: 92%;">
+                <div id="prompter-text" class="text-white font-semibold leading-snug whitespace-pre-wrap break-words text-left drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)]" style="font-size: 30px;"></div>
+            </div>
+            <div style="height: 68vh;"></div>
+        </div>
+
+        <!-- Layer 4: Garis Panduan Baca (Eye-Line Guide) di sepertiga atas layar -->
+        <div id="reading-guide" class="pointer-events-none fixed left-0 right-0 z-25 flex items-center" style="top: 33vh; transform: translateY(-50%);">
+            <div class="w-full border-y border-blue-400/70 bg-blue-500/10 h-14 flex items-center justify-between px-2">
+                <div class="w-0 h-0 border-t-[6px] border-t-transparent border-b-[6px] border-b-transparent border-l-[8px] border-l-blue-400"></div>
+                <div class="w-0 h-0 border-t-[6px] border-t-transparent border-b-[6px] border-b-transparent border-r-[8px] border-r-blue-400"></div>
+            </div>
+        </div>
+
+        <!-- Layer 5: Notifikasi Error Kamera (Jika ditolak / bukan HTTPS) -->
+        <div id="camera-error-box" class="hidden fixed inset-x-4 top-20 z-50 bg-red-950/95 border border-red-600/80 text-red-100 rounded-2xl p-4 shadow-2xl backdrop-blur-md">
+            <div class="flex items-start gap-3">
+                <i data-lucide="alert-triangle" class="w-6 h-6 text-red-400 shrink-0 mt-0.5"></i>
+                <div class="flex-1 text-sm leading-relaxed">
+                    <p class="font-bold text-red-200 mb-1">Kamera Tidak Dapat Diakses</p>
+                    <p id="camera-error-msg">Izinkan akses kamera dan mikrofon di pengaturan browser atau HP Anda.</p>
+                </div>
+                <button id="btn-close-error" class="p-1 text-red-300 hover:text-white">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Toast Notifikasi Singkat (misal: Video tersimpan) -->
+        <div id="toast" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-50 bg-emerald-600 text-white text-sm font-semibold px-4 py-2.5 rounded-full shadow-xl flex items-center gap-2 whitespace-nowrap">
+            <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+            <span id="toast-msg">Video berhasil diunduh!</span>
+        </div>
+
+        <!-- Header Overlay Atas -->
+        <div class="fixed top-0 left-0 right-0 p-3 flex items-center justify-between bg-gradient-to-b from-black/80 via-black/35 to-transparent z-30">
+            <button id="btn-back-editor" class="flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-zinc-900/85 border border-zinc-700/80 text-white active:scale-95 transition backdrop-blur-md text-sm font-semibold">
+                <i data-lucide="chevron-left" class="w-4 h-4"></i>
+                <span>Edit</span>
+            </button>
+
+            <!-- Indikator Rekam (Muncul saat REC aktif) -->
+            <div id="rec-badge" class="hidden items-center gap-2 px-3 py-1.5 rounded-full bg-red-600/90 text-white text-xs font-bold tracking-wider shadow-lg">
+                <span class="w-2.5 h-2.5 rounded-full bg-white animate-rec"></span>
+                <span id="rec-timer">00:00</span>
+            </div>
+
+            <div class="flex items-center gap-1.5">
+                <!-- Toggle Kamera On/Off (Mode OLED Hitam) -->
+                <button id="btn-toggle-camera" class="p-2.5 rounded-xl bg-blue-600/90 border border-blue-400/50 text-white active:scale-95 transition backdrop-blur-md" title="Kamera On/Off">
+                    <i id="icon-camera" data-lucide="video" class="w-5 h-5"></i>
+                </button>
+                <!-- Switch Kamera Depan/Belakang -->
+                <button id="btn-switch-camera" class="p-2.5 rounded-xl bg-zinc-900/85 border border-zinc-700/80 text-white active:scale-95 transition backdrop-blur-md" title="Ganti Kamera Depan/Belakang">
+                    <i data-lucide="refresh-cw" class="w-5 h-5"></i>
+                </button>
+                <!-- Pengaturan -->
+                <button id="btn-toggle-settings" class="p-2.5 rounded-xl bg-zinc-900/85 border border-zinc-700/80 text-white active:scale-95 transition backdrop-blur-md" title="Pengaturan">
+                    <i data-lucide="sliders-horizontal" class="w-5 h-5"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Panel Pengaturan Melayang -->
+        <div id="settings-panel" class="hidden fixed bottom-28 left-3 right-3 max-w-md mx-auto bg-zinc-900/95 backdrop-blur-xl border border-zinc-700 rounded-3xl p-5 z-40 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between border-b border-zinc-800 pb-2.5">
+                <h2 class="font-bold text-xs uppercase tracking-wider text-zinc-300">Pengaturan Tampilan</h2>
+                <button id="btn-close-settings" class="p-1 rounded-lg bg-zinc-800 text-zinc-400 hover:text-white">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <!-- Kecepatan Gulir -->
+            <div class="space-y-1.5">
+                <div class="flex justify-between text-xs font-medium">
+                    <span class="text-zinc-400">Kecepatan Gulir</span>
+                    <span id="val-speed" class="text-blue-400 font-bold">2.5</span>
+                </div>
+                <input type="range" id="slider-speed" min="0.5" max="10" step="0.5" value="2.5">
+            </div>
+
+            <!-- Ukuran Font -->
+            <div class="space-y-1.5">
+                <div class="flex justify-between text-xs font-medium">
+                    <span class="text-zinc-400">Ukuran Teks</span>
+                    <span id="val-font" class="text-blue-400 font-bold">30px</span>
+                </div>
+                <input type="range" id="slider-font" min="18" max="64" step="2" value="30">
+            </div>
+
+            <!-- Opasitas Background Teks -->
+            <div class="space-y-1.5">
+                <div class="flex justify-between text-xs font-medium">
+                    <span class="text-zinc-400">Kegelapan Background Teks</span>
+                    <span id="val-opacity" class="text-blue-400 font-bold">45%</span>
+                </div>
+                <input type="range" id="slider-opacity" min="0" max="90" step="5" value="45">
+            </div>
+
+            <!-- Toggle Garis Panduan -->
+            <div class="flex items-center justify-between pt-1">
+                <span class="text-xs font-medium text-zinc-300">Garis Panduan Baca (Eye-Line)</span>
+                <button id="btn-toggle-guide" class="px-3.5 py-1.5 rounded-xl bg-blue-600/20 border border-blue-500 text-blue-400 text-xs font-bold">
+                    AKTIF
+                </button>
+            </div>
+        </div>
+
+        <!-- Bar Kontrol Bawah (Ramah Layar Sentuh) -->
+        <div class="fixed bottom-0 left-0 right-0 p-3 pb-5 bg-gradient-to-t from-black/90 via-black/60 to-transparent z-30">
+            <div class="max-w-sm mx-auto flex items-center justify-between gap-2.5 bg-zinc-900/90 border border-zinc-700/70 backdrop-blur-lg p-2 rounded-3xl shadow-2xl">
+                <!-- Tombol Reset -->
+                <button id="btn-reset" class="w-13 h-13 p-3.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 active:scale-95 transition flex items-center justify-center text-zinc-200" title="Ulang dari atas">
+                    <i data-lucide="rotate-ccw" class="w-5 h-5"></i>
+                </button>
+
+                <!-- Tombol Play/Pause Teks -->
+                <button id="btn-play-pause" class="flex-1 h-14 rounded-2xl bg-blue-600 hover:bg-blue-500 active:scale-95 transition flex items-center justify-center gap-2 text-white font-bold text-base shadow-lg">
+                    <i id="icon-play-pause" data-lucide="play" class="w-5 h-5 fill-current"></i>
+                    <span id="text-play-pause">Mulai Teks</span>
+                </button>
+
+                <!-- Tombol REC / Stop Rekam Video -->
+                <button id="btn-record" class="h-14 px-4 rounded-2xl bg-red-600 hover:bg-red-500 active:scale-95 transition flex items-center justify-center gap-2 text-white font-bold text-sm shadow-lg shadow-red-900/40 shrink-0" title="Rekam Video">
+                    <span id="rec-dot" class="w-3 h-3 rounded-full bg-white"></span>
+                    <span id="text-record">REC</span>
+                </button>
+            </div>
+            <p class="text-center text-[11px] text-zinc-400 mt-1.5">Ketuk layar teks untuk Jeda / Lanjut gulir</p>
+        </div>
+    </div>
+
+    <script>
+        lucide.createIcons();
+
+        const DEFAULT_SCRIPT = `Halo semuanya! Selamat datang kembali di channel saya.
+
+Di video kali ini, saya sedang menggunakan aplikasi teleprompter yang langsung menampilkan kamera di belakang teks.
+
+Dengan cara ini, mata saya bisa tetap fokus melihat ke arah kamera sambil membaca naskah dengan lancar tanpa perlu menghafal semuanya.
+
+Jangan lupa klik tombol REC untuk mulai merekam video, dan ketuk layar jika ingin menjeda teks sejenak.
+
+Terima kasih sudah menonton!`;
+
+        // State Aplikasi
+        const state = {
+            isPlaying: false,
+            speed: 2.5,
+            fontSize: 30,
+            bgOpacity: 45,
+            showGuide: true,
+            cameraEnabled: true,
+            facingMode: 'user', // 'user' (depan) atau 'environment' (belakang)
+            stream: null,
+            mediaRecorder: null,
+            recordedChunks: [],
+            isRecording: false,
+            recStartTime: 0,
+            recTimerInterval: null,
+            scrollPos: 0,
+            animationFrameId: null,
+            lastTimestamp: 0
+        };
+
+        // Referensi Elemen DOM
+        const els = {
+            editorView: document.getElementById('editor-view'),
+            prompterView: document.getElementById('prompter-view'),
+            scriptInput: document.getElementById('script-input'),
+            wordCount: document.getElementById('word-count'),
+            saveStatus: document.getElementById('save-status'),
+            btnSample: document.getElementById('btn-sample'),
+            btnClearScript: document.getElementById('btn-clear-script'),
+            btnOpenPrompter: document.getElementById('btn-open-prompter'),
+
+            cameraPreview: document.getElementById('camera-preview'),
+            textBackdrop: document.getElementById('text-backdrop'),
+            scrollContainer: document.getElementById('scroll-container'),
+            prompterText: document.getElementById('prompter-text'),
+            readingGuide: document.getElementById('reading-guide'),
+
+            cameraErrorBox: document.getElementById('camera-error-box'),
+            cameraErrorMsg: document.getElementById('camera-error-msg'),
+            btnCloseError: document.getElementById('btn-close-error'),
+            toast: document.getElementById('toast'),
+            toastMsg: document.getElementById('toast-msg'),
+
+            btnBackEditor: document.getElementById('btn-back-editor'),
+            btnToggleCamera: document.getElementById('btn-toggle-camera'),
+            iconCamera: document.getElementById('icon-camera'),
+            btnSwitchCamera: document.getElementById('btn-switch-camera'),
+            btnToggleSettings: document.getElementById('btn-toggle-settings'),
+            settingsPanel: document.getElementById('settings-panel'),
+            btnCloseSettings: document.getElementById('btn-close-settings'),
+
+            sliderSpeed: document.getElementById('slider-speed'),
+            sliderFont: document.getElementById('slider-font'),
+            sliderOpacity: document.getElementById('slider-opacity'),
+            valSpeed: document.getElementById('val-speed'),
+            valFont: document.getElementById('val-font'),
+            valOpacity: document.getElementById('val-opacity'),
+            btnToggleGuide: document.getElementById('btn-toggle-guide'),
+
+            recBadge: document.getElementById('rec-badge'),
+            recTimer: document.getElementById('rec-timer'),
+            btnReset: document.getElementById('btn-reset'),
+            btnPlayPause: document.getElementById('btn-play-pause'),
+            iconPlayPause: document.getElementById('icon-play-pause'),
+            textPlayPause: document.getElementById('text-play-pause'),
+            btnRecord: document.getElementById('btn-record'),
+            recDot: document.getElementById('rec-dot'),
+            textRecord: document.getElementById('text-record')
+        };
+
+        // ==================== PENYIMPANAN LOKAL ====================
+        function loadStorage() {
+            const savedScript = localStorage.getItem('tp_script_v2');
+            els.scriptInput.value = savedScript !== null ? savedScript : DEFAULT_SCRIPT;
+
+            const savedSettings = localStorage.getItem('tp_settings_v2');
+            if (savedSettings) {
+                try {
+                    const s = JSON.parse(savedSettings);
+                    state.speed = s.speed ?? 2.5;
+                    state.fontSize = s.fontSize ?? 30;
+                    state.bgOpacity = s.bgOpacity ?? 45;
+                    state.showGuide = s.showGuide ?? true;
+                } catch (e) {}
+            }
+            updateWordCount();
+            applySettingsUI();
+        }
+
+        function saveSettings() {
+            localStorage.setItem('tp_settings_v2', JSON.stringify({
+                speed: state.speed,
+                fontSize: state.fontSize,
+                bgOpacity: state.bgOpacity,
+                showGuide: state.showGuide
+            }));
+        }
+
+        let saveTimeout;
+        function handleScriptChange() {
+            updateWordCount();
+            els.saveStatus.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400 inline-block"></span> Menyimpan...`;
+            clearTimeout(saveTimeout);
+            saveTimeout = setTimeout(() => {
+                localStorage.setItem('tp_script_v2', els.scriptInput.value);
+                els.saveStatus.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block"></span> Tersimpan otomatis`;
+            }, 350);
+        }
+
+        function updateWordCount() {
+            const text = els.scriptInput.value.trim();
+            const words = text ? text.split(/\s+/).length : 0;
+            const secs = Math.round((words / 130) * 60);
+            const m = Math.floor(secs / 60);
+            const s = secs % 60;
+            els.wordCount.textContent = `${words} kata • ~${m > 0 ? `${m}m ${s}d` : `${s} dtk`}`;
+        }
+
+        // ==================== UI PENGATURAN ====================
+        function applySettingsUI() {
+            els.sliderSpeed.value = state.speed;
+            els.valSpeed.textContent = state.speed.toFixed(1);
+
+            els.sliderFont.value = state.fontSize;
+            els.valFont.textContent = `${state.fontSize}px`;
+            els.prompterText.style.fontSize = `${state.fontSize}px`;
+
+            els.sliderOpacity.value = state.bgOpacity;
+            els.valOpacity.textContent = `${state.bgOpacity}%`;
+            els.textBackdrop.style.backgroundColor = `rgba(0, 0, 0, ${state.bgOpacity / 100})`;
+
+            if (state.showGuide) {
+                els.readingGuide.classList.remove('hidden');
+                els.btnToggleGuide.textContent = 'AKTIF';
+                els.btnToggleGuide.className = 'px-3.5 py-1.5 rounded-xl bg-blue-600/20 border border-blue-500 text-blue-400 text-xs font-bold';
+            } else {
+                els.readingGuide.classList.add('hidden');
+                els.btnToggleGuide.textContent = 'NONAKTIF';
+                els.btnToggleGuide.className = 'px-3.5 py-1.5 rounded-xl bg-zinc-800 border border-zinc-700 text-zinc-400 text-xs font-bold';
+            }
+        }
+
+        function showToast(msg) {
+            els.toastMsg.textContent = msg;
+            els.toast.classList.remove('hidden');
+            setTimeout(() => els.toast.classList.add('hidden'), 3000);
+        }
+
+        function showCameraError(msg) {
+            els.cameraErrorMsg.textContent = msg;
+            els.cameraErrorBox.classList.remove('hidden');
+        }
+
+        // ==================== KAMERA (getUserMedia) ====================
+        async function startCamera() {
+            stopCamera();
+            els.cameraErrorBox.classList.add('hidden');
+
+            if (!window.isSecureContext && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+                showCameraError('Akses kamera diblokir karena halaman tidak dibuka lewat HTTPS. Gunakan GitHub Pages/Netlify atau localhost.');
+                return;
+            }
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                showCameraError('Browser ini tidak mendukung akses kamera.');
+                return;
+            }
+
+            try {
+                const constraints = {
+                    video: {
+                        facingMode: state.facingMode,
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 }
+                    },
+                    audio: true
+                };
+                state.stream = await navigator.mediaDevices.getUserMedia(constraints);
+                els.cameraPreview.srcObject = state.stream;
+
+                // Mirror natural hanya untuk kamera depan
+                if (state.facingMode === 'user') {
+                    els.cameraPreview.classList.add('video-mirror');
+                } else {
+                    els.cameraPreview.classList.remove('video-mirror');
+                }
+                els.cameraPreview.classList.remove('opacity-0');
+            } catch (err) {
+                console.error(err);
+                if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+                    showCameraError('Izin kamera/mikrofon ditolak. Buka Pengaturan Browser/HP Anda lalu izinkan akses Kamera dan Mikrofon.');
+                } else if (err.name === 'NotFoundError') {
+                    showCameraError('Kamera tidak ditemukan pada perangkat ini.');
+                } else {
+                    showCameraError('Gagal membuka kamera: ' + (err.message || 'Pastikan kamera tidak sedang dipakai aplikasi lain.'));
+                }
+            }
+        }
+
+        function stopCamera() {
+            if (state.stream) {
+                state.stream.getTracks().forEach(track => track.stop());
+                state.stream = null;
+            }
+            els.cameraPreview.srcObject = null;
+        }
+
+        function toggleCameraOnOff() {
+            state.cameraEnabled = !state.cameraEnabled;
+            if (state.cameraEnabled) {
+                els.btnToggleCamera.classList.replace('bg-zinc-900/85', 'bg-blue-600/90');
+                els.btnToggleCamera.classList.replace('border-zinc-700/80', 'border-blue-400/50');
+                els.iconCamera.setAttribute('data-lucide', 'video');
+                startCamera();
+            } else {
+                if (state.isRecording) stopRecording();
+                stopCamera();
+                els.cameraPreview.classList.add('opacity-0');
+                els.btnToggleCamera.classList.replace('bg-blue-600/90', 'bg-zinc-900/85');
+                els.btnToggleCamera.classList.replace('border-blue-400/50', 'border-zinc-700/80');
+                els.iconCamera.setAttribute('data-lucide', 'video-off');
+            }
+            lucide.createIcons();
+        }
+
+        async function switchCamera() {
+            if (state.isRecording) {
+                showToast('Hentikan rekaman sebelum ganti kamera');
+                return;
+            }
+            state.facingMode = state.facingMode === 'user' ? 'environment' : 'user';
+            if (state.cameraEnabled) {
+                await startCamera();
+            }
+        }
+
+        // ==================== REKAM VIDEO (MediaRecorder) ====================
+        function getSupportedMimeType() {
+            const types = [
+                'video/webm;codecs=vp9,opus',
+                'video/webm;codecs=vp8,opus',
+                'video/webm',
+                'video/mp4'
+            ];
+            for (const type of types) {
+                if (window.MediaRecorder && MediaRecorder.isTypeSupported(type)) {
+                    return type;
+                }
+            }
+            return '';
+        }
+
+        function startRecording() {
+            if (!state.stream) {
+                showCameraError('Aktifkan kamera terlebih dahulu sebelum merekam video.');
+                return;
+            }
+
+            state.recordedChunks = [];
+            const mimeType = getSupportedMimeType();
+            const options = mimeType ? { mimeType } : {};
+
+            try {
+                state.mediaRecorder = new MediaRecorder(state.stream, options);
+            } catch (e) {
+                showCameraError('Format perekaman video tidak didukung di perangkat ini.');
+                return;
+            }
+
+            state.mediaRecorder.ondataavailable = (event) => {
+                if (event.data && event.data.size > 0) {
+                    state.recordedChunks.push(event.data);
+                }
+            };
+
+            state.mediaRecorder.onstop = () => {
+                const actualType = state.mediaRecorder.mimeType || 'video/webm';
+                const ext = actualType.includes('mp4') ? 'mp4' : 'webm';
+                const blob = new Blob(state.recordedChunks, { type: actualType });
+                const url = URL.createObjectURL(blob);
+
+                const a = document.createElement('a');
+                const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+                a.href = url;
+                a.download = `teleprompter-${timestamp}.${ext}`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+
+                setTimeout(() => URL.revokeObjectURL(url), 5000);
+                showToast(`Video tersimpan (.${ext})`);
+            };
+
+            state.mediaRecorder.start(1000);
+            state.isRecording = true;
+            state.recStartTime = Date.now();
+
+            // Update UI Rekaman
+            els.recBadge.classList.remove('hidden');
+            els.recBadge.classList.add('flex');
+            els.recTimer.textContent = '00:00';
+            els.textRecord.textContent = 'Stop';
+            els.recDot.className = 'w-3 h-3 rounded-sm bg-white';
+
+            state.recTimerInterval = setInterval(() => {
+                const elapsed = Math.floor((Date.now() - state.recStartTime) / 1000);
+                const m = String(Math.floor(elapsed / 60)).padStart(2, '0');
+                const s = String(elapsed % 60).padStart(2, '0');
+                els.recTimer.textContent = `${m}:${s}`;
+            }, 500);
+        }
+
+        function stopRecording() {
+            if (state.mediaRecorder && state.mediaRecorder.state !== 'inactive') {
+                state.mediaRecorder.stop();
+            }
+            state.isRecording = false;
+            clearInterval(state.recTimerInterval);
+            els.recBadge.classList.add('hidden');
+            els.recBadge.classList.remove('flex');
+            els.textRecord.textContent = 'REC';
+            els.recDot.className = 'w-3 h-3 rounded-full bg-white';
+        }
+
+        function toggleRecording() {
+            if (state.isRecording) {
+                stopRecording();
+            } else {
+                startRecording();
+            }
+        }
+
+        // ==================== NAVIGASI & GULIR TEKS ====================
+        function openPrompter() {
+            const script = els.scriptInput.value.trim();
+            if (!script) {
+                els.scriptInput.focus();
+                return;
+            }
+            localStorage.setItem('tp_script_v2', els.scriptInput.value);
+            els.prompterText.textContent = script;
+            els.editorView.classList.add('hidden');
+            els.prompterView.classList.remove('hidden');
+            resetScroll();
+            if (state.cameraEnabled) startCamera();
+        }
+
+        function backToEditor() {
+            stopScrolling();
+            if (state.isRecording) stopRecording();
+            stopCamera();
+            els.settingsPanel.classList.add('hidden');
+            els.prompterView.classList.add('hidden');
+            els.editorView.classList.remove('hidden');
+        }
+
+        function scrollLoop(timestamp) {
+            if (!state.isPlaying) return;
+            if (!state.lastTimestamp) state.lastTimestamp = timestamp;
+            const delta = timestamp - state.lastTimestamp;
+            state.lastTimestamp = timestamp;
+
+            state.scrollPos += ((state.speed * 22) * delta) / 1000;
+            els.scrollContainer.scrollTop = state.scrollPos;
+
+            const maxScroll = els.scrollContainer.scrollHeight - els.scrollContainer.clientHeight;
+            if (state.scrollPos >= maxScroll) {
+                stopScrolling();
+                return;
+            }
+            state.animationFrameId = requestAnimationFrame(scrollLoop);
+        }
+
+        function startScrolling() {
+            state.scrollPos = els.scrollContainer.scrollTop;
+            state.isPlaying = true;
+            state.lastTimestamp = 0;
+            els.settingsPanel.classList.add('hidden');
+            updatePlayBtnUI();
+            state.animationFrameId = requestAnimationFrame(scrollLoop);
+        }
+
+        function stopScrolling() {
+            state.isPlaying = false;
+            if (state.animationFrameId) {
+                cancelAnimationFrame(state.animationFrameId);
+                state.animationFrameId = null;
+            }
+            updatePlayBtnUI();
+        }
+
+        function resetScroll() {
+            stopScrolling();
+            state.scrollPos = 0;
+            els.scrollContainer.scrollTop = 0;
+        }
+
+        function updatePlayBtnUI() {
+            if (state.isPlaying) {
+                els.textPlayPause.textContent = 'Jeda';
+                els.btnPlayPause.classList.replace('bg-blue-600', 'bg-amber-500');
+                els.btnPlayPause.classList.replace('hover:bg-blue-500', 'hover:bg-amber-400');
+                els.iconPlayPause.setAttribute('data-lucide', 'pause');
+            } else {
+                els.textPlayPause.textContent = 'Mulai Teks';
+                els.btnPlayPause.classList.replace('bg-amber-500', 'bg-blue-600');
+                els.btnPlayPause.classList.replace('hover:bg-amber-400', 'hover:bg-blue-500');
+                els.iconPlayPause.setAttribute('data-lucide', 'play');
+            }
+            lucide.createIcons();
+        }
+
+        // ==================== EVENT LISTENERS ====================
+        els.scriptInput.addEventListener('input', handleScriptChange);
+        els.btnSample.addEventListener('click', () => {
+            els.scriptInput.value = DEFAULT_SCRIPT;
+            handleScriptChange();
+        });
+        els.btnClearScript.addEventListener('click', () => {
+            els.scriptInput.value = '';
+            handleScriptChange();
+            els.scriptInput.focus();
+        });
+
+        els.btnOpenPrompter.addEventListener('click', openPrompter);
+        els.btnBackEditor.addEventListener('click', backToEditor);
+        els.btnCloseError.addEventListener('click', () => els.cameraErrorBox.classList.add('hidden'));
+
+        els.btnToggleCamera.addEventListener('click', toggleCameraOnOff);
+        els.btnSwitchCamera.addEventListener('click', switchCamera);
+        els.btnRecord.addEventListener('click', toggleRecording);
+
+        els.btnPlayPause.addEventListener('click', () => {
+            state.isPlaying ? stopScrolling() : startScrolling();
+        });
+        els.btnReset.addEventListener('click', resetScroll);
+
+        els.scrollContainer.addEventListener('click', () => {
+            if (!els.settingsPanel.classList.contains('hidden')) {
+                els.settingsPanel.classList.add('hidden');
+                return;
+            }
+            state.isPlaying ? stopScrolling() : startScrolling();
+        });
+        els.scrollContainer.addEventListener('scroll', () => {
+            if (!state.isPlaying) state.scrollPos = els.scrollContainer.scrollTop;
+        }, { passive: true });
+
+        els.btnToggleSettings.addEventListener('click', () => els.settingsPanel.classList.toggle('hidden'));
+        els.btnCloseSettings.addEventListener('click', () => els.settingsPanel.classList.add('hidden'));
+
+        els.sliderSpeed.addEventListener('input', (e) => {
+            state.speed = parseFloat(e.target.value);
+            els.valSpeed.textContent = state.speed.toFixed(1);
+            saveSettings();
+        });
+        els.sliderFont.addEventListener('input', (e) => {
+            state.fontSize = parseInt(e.target.value);
+            els.valFont.textContent = `${state.fontSize}px`;
+            els.prompterText.style.fontSize = `${state.fontSize}px`;
+            saveSettings();
+        });
+        els.sliderOpacity.addEventListener('input', (e) => {
+            state.bgOpacity = parseInt(e.target.value);
+            els.valOpacity.textContent = `${state.bgOpacity}%`;
+            els.textBackdrop.style.backgroundColor = `rgba(0, 0, 0, ${state.bgOpacity / 100})`;
+            saveSettings();
+        });
+        els.btnToggleGuide.addEventListener('click', () => {
+            state.showGuide = !state.showGuide;
+            applySettingsUI();
+            saveSettings();
+        });
+
+        loadStorage();
+    </script>
+</body>
+</html>
