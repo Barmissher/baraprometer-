@@ -1,0 +1,775 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Teleprompter Pro - Aplikasi Android</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            500: '#3b82f6',
+                            600: '#2563eb',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Kustomisasi scrollbar agar rapi di mode gelap */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #09090b;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #27272a;
+            border-radius: 3px;
+        }
+        /* Kustomisasi slider sentuh untuk Android */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+            width: 100%;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 24px;
+            width: 24px;
+            border-radius: 50%;
+            background: #3b82f6;
+            cursor: pointer;
+            margin-top: -9px;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+            border: 2px solid #ffffff;
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 6px;
+            cursor: pointer;
+            background: #27272a;
+            border-radius: 3px;
+        }
+        /* Transformasi cermin (Mirror) */
+        .mirror-h {
+            transform: scaleX(-1);
+        }
+        .mirror-v {
+            transform: scaleY(-1);
+        }
+        .mirror-both {
+            transform: scale(-1, -1);
+        }
+        /* Mencegah pemilihan teks saat mengetuk layar di mode prompter */
+        .no-select {
+            -webkit-user-select: none;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        /* Animasi hitung mundur */
+        @keyframes popIn {
+            0% { transform: scale(0.5); opacity: 0; }
+            50% { transform: scale(1.1); opacity: 1; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-pop {
+            animation: popIn 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+    </style>
+</head>
+<body class="bg-zinc-950 text-zinc-100 font-sans antialiased h-screen w-screen overflow-hidden flex flex-col">
+
+    <!-- ==================== TAMPILAN 1: EDITOR NASKAH ==================== -->
+    <div id="editor-view" class="flex flex-col h-full w-full">
+        <!-- Header Editor -->
+        <header class="flex items-center justify-between px-4 py-3 bg-zinc-900 border-b border-zinc-800 shrink-0">
+            <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center shadow-lg shadow-blue-900/40">
+                    <i data-lucide="scroll-text" class="w-5 h-5 text-white"></i>
+                </div>
+                <div>
+                    <h1 class="font-bold text-base leading-tight tracking-tight">Teleprompter Pro</h1>
+                    <p class="text-[11px] text-emerald-400 flex items-center gap-1" id="save-status">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block"></span>
+                        Tersimpan otomatis
+                    </p>
+                </div>
+            </div>
+            <div class="flex items-center gap-1.5">
+                <button id="btn-install-guide" class="p-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 active:scale-95 transition text-zinc-300" title="Cara Pasang di Layar Utama">
+                    <i data-lucide="smartphone" class="w-5 h-5"></i>
+                </button>
+                <button id="btn-clear-script" class="p-2.5 rounded-xl bg-zinc-800 hover:bg-red-900/60 active:scale-95 transition text-zinc-300 hover:text-red-300" title="Hapus Naskah">
+                    <i data-lucide="trash-2" class="w-5 h-5"></i>
+                </button>
+            </div>
+        </header>
+
+        <!-- Area Teks Editor -->
+        <main class="flex-1 p-4 flex flex-col gap-3 overflow-hidden relative">
+            <div class="flex items-center justify-between text-xs text-zinc-400 px-1">
+                <span>Ketik atau tempel naskah Anda di bawah:</span>
+                <span id="word-count" class="font-medium text-zinc-300">0 kata • ~0 dtk</span>
+            </div>
+            <textarea 
+                id="script-input" 
+                class="flex-1 w-full bg-zinc-900/80 border border-zinc-800 rounded-2xl p-4 text-zinc-100 text-base leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 resize-none shadow-inner"
+                placeholder="Tulis atau tempel naskah video Anda di sini..."></textarea>
+        </main>
+
+        <!-- Bar Bawah Editor (Aksi Utama) -->
+        <footer class="p-4 bg-zinc-900 border-t border-zinc-800 shrink-0">
+            <div class="flex items-center gap-3 max-w-lg mx-auto">
+                <button id="btn-sample" class="px-4 py-3.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 active:scale-95 transition font-medium text-sm text-zinc-300 shrink-0">
+                    Contoh
+                </button>
+                <button id="btn-open-prompter" class="flex-1 py-3.5 px-6 rounded-2xl bg-blue-600 hover:bg-blue-500 active:scale-[0.98] transition font-bold text-base text-white shadow-lg shadow-blue-900/40 flex items-center justify-center gap-2">
+                    <i data-lucide="play" class="w-5 h-5 fill-current"></i>
+                    Mulai Prompter
+                </button>
+            </div>
+        </footer>
+    </div>
+
+    <!-- ==================== TAMPILAN 2: MODE PROMPTER ==================== -->
+    <div id="prompter-view" class="hidden fixed inset-0 bg-black flex-col h-full w-full z-40 no-select">
+        
+        <!-- Area Teks Bergulir (Dapat diketuk untuk Play/Pause) -->
+        <div id="scroll-container" class="flex-1 overflow-y-scroll relative cursor-pointer scroll-auto">
+            <!-- Padding atas agar teks mulai di area garis baca -->
+            <div id="pad-top" style="height: 38vh;"></div>
+            
+            <!-- Pembungkus Teks dengan Transformasi Mirror & Margin -->
+            <div id="text-wrapper" class="mx-auto px-4 transition-all duration-150">
+                <div id="prompter-text" class="text-white font-semibold leading-snug whitespace-pre-wrap break-words text-left"></div>
+            </div>
+
+            <!-- Padding bawah agar akhir naskah bisa sampai ke garis baca -->
+            <div id="pad-bottom" style="height: 65vh;"></div>
+        </div>
+
+        <!-- Garis Panduan Baca (Reading Guide) -->
+        <div id="reading-guide" class="pointer-events-none fixed left-0 right-0 z-10 flex items-center" style="top: 38vh; transform: translateY(-50%);">
+            <div class="w-full bg-blue-500/15 border-y-2 border-blue-500/70 h-16 md:h-20 transition-all duration-200 flex items-center justify-between px-2">
+                <div class="w-0 h-0 border-t-[8px] border-t-transparent border-b-[8px] border-b-transparent border-l-[10px] border-l-blue-500"></div>
+                <div class="w-0 h-0 border-t-[8px] border-t-transparent border-b-[8px] border-b-transparent border-r-[10px] border-r-blue-500"></div>
+            </div>
+        </div>
+
+        <!-- Overlay Hitung Mundur (Countdown 3-2-1) -->
+        <div id="countdown-overlay" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex flex-col items-center justify-center pointer-events-none">
+            <span id="countdown-number" class="text-9xl font-extrabold text-blue-500 animate-pop">3</span>
+            <p class="text-zinc-400 mt-4 text-lg font-medium">Bersiap...</p>
+        </div>
+
+        <!-- Header Overlay Prompter (Tombol Kembali & Fullscreen) -->
+        <div id="prompter-top-bar" class="fixed top-0 left-0 right-0 p-3 flex items-center justify-between bg-gradient-to-b from-black/90 via-black/50 to-transparent z-30 transition-opacity duration-300">
+            <button id="btn-back-editor" class="flex items-center gap-2 px-3.5 py-2.5 rounded-2xl bg-zinc-900/90 border border-zinc-700/80 text-white active:scale-95 transition backdrop-blur-md">
+                <i data-lucide="chevron-left" class="w-5 h-5"></i>
+                <span class="text-sm font-semibold">Edit</span>
+            </button>
+
+            <div class="flex items-center gap-2">
+                <button id="btn-toggle-guide" class="p-2.5 rounded-2xl bg-blue-600/90 border border-blue-400/50 text-white active:scale-95 transition backdrop-blur-md" title="Garis Panduan Baca">
+                    <i data-lucide="scan-line" class="w-5 h-5"></i>
+                </button>
+                <button id="btn-toggle-settings" class="p-2.5 rounded-2xl bg-zinc-900/90 border border-zinc-700/80 text-white active:scale-95 transition backdrop-blur-md" title="Pengaturan">
+                    <i data-lucide="sliders-horizontal" class="w-5 h-5"></i>
+                </button>
+                <button id="btn-fullscreen" class="p-2.5 rounded-2xl bg-zinc-900/90 border border-zinc-700/80 text-white active:scale-95 transition backdrop-blur-md" title="Layar Penuh">
+                    <i data-lucide="maximize" class="w-5 h-5"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Panel Pengaturan (Drawer Bawah / Melayang) -->
+        <div id="settings-panel" class="hidden fixed bottom-24 left-3 right-3 max-w-md mx-auto bg-zinc-900/95 backdrop-blur-xl border border-zinc-700/80 rounded-3xl p-5 z-40 shadow-2xl space-y-5">
+            <div class="flex items-center justify-between border-b border-zinc-800 pb-3">
+                <h2 class="font-bold text-sm uppercase tracking-wider text-zinc-300">Pengaturan Prompter</h2>
+                <button id="btn-close-settings" class="p-1.5 rounded-lg bg-zinc-800 text-zinc-400 hover:text-white">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <!-- Slider Kecepatan -->
+            <div class="space-y-2">
+                <div class="flex justify-between text-xs font-medium">
+                    <span class="text-zinc-400">Kecepatan Gulir</span>
+                    <span id="val-speed" class="text-blue-400 font-bold">3.0</span>
+                </div>
+                <input type="range" id="slider-speed" min="0.5" max="10" step="0.5" value="3">
+            </div>
+
+            <!-- Slider Ukuran Font -->
+            <div class="space-y-2">
+                <div class="flex justify-between text-xs font-medium">
+                    <span class="text-zinc-400">Ukuran Teks</span>
+                    <span id="val-font" class="text-blue-400 font-bold">36px</span>
+                </div>
+                <input type="range" id="slider-font" min="18" max="76" step="2" value="36">
+            </div>
+
+            <!-- Slider Lebar Margin/Teks -->
+            <div class="space-y-2">
+                <div class="flex justify-between text-xs font-medium">
+                    <span class="text-zinc-400">Lebar Teks</span>
+                    <span id="val-width" class="text-blue-400 font-bold">90%</span>
+                </div>
+                <input type="range" id="slider-width" min="40" max="100" step="5" value="90">
+            </div>
+
+            <!-- Toggle Mirror & Countdown -->
+            <div class="grid grid-cols-3 gap-2 pt-1">
+                <button id="btn-mirror-h" class="flex flex-col items-center justify-center gap-1.5 p-3 rounded-2xl bg-zinc-800 border border-zinc-700 text-zinc-300 text-xs font-medium active:scale-95 transition">
+                    <i data-lucide="flip-horizontal-2" class="w-5 h-5"></i>
+                    <span>Cermin H</span>
+                </button>
+                <button id="btn-mirror-v" class="flex flex-col items-center justify-center gap-1.5 p-3 rounded-2xl bg-zinc-800 border border-zinc-700 text-zinc-300 text-xs font-medium active:scale-95 transition">
+                    <i data-lucide="flip-vertical-2" class="w-5 h-5"></i>
+                    <span>Cermin V</span>
+                </button>
+                <button id="btn-toggle-countdown" class="flex flex-col items-center justify-center gap-1.5 p-3 rounded-2xl bg-blue-600/20 border border-blue-500 text-blue-400 text-xs font-medium active:scale-95 transition">
+                    <i data-lucide="timer" class="w-5 h-5"></i>
+                    <span>3-2-1: ON</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Bar Kontrol Pemutaran Bawah (Ramah Ibu Jari) -->
+        <div id="prompter-controls" class="fixed bottom-0 left-0 right-0 p-4 pb-5 bg-gradient-to-t from-black via-black/90 to-transparent z-30">
+            <div class="max-w-sm mx-auto flex items-center justify-between gap-3 bg-zinc-900/90 border border-zinc-800 backdrop-blur-lg p-2 rounded-3xl shadow-2xl">
+                <!-- Tombol Reset -->
+                <button id="btn-reset" class="w-14 h-14 rounded-2xl bg-zinc-800 hover:bg-zinc-700 active:scale-95 transition flex items-center justify-center text-zinc-200" title="Ulang dari awal">
+                    <i data-lucide="rotate-ccw" class="w-6 h-6"></i>
+                </button>
+
+                <!-- Tombol Mulai / Jeda (Play/Pause) Besar -->
+                <button id="btn-play-pause" class="flex-1 h-14 rounded-2xl bg-blue-600 hover:bg-blue-500 active:scale-95 transition flex items-center justify-center gap-2 text-white font-bold text-lg shadow-lg shadow-blue-900/50">
+                    <i id="icon-play-pause" data-lucide="play" class="w-6 h-6 fill-current"></i>
+                    <span id="text-play-pause">Mulai</span>
+                </button>
+
+                <!-- Tombol Cermin Cepat -->
+                <button id="btn-quick-mirror" class="w-14 h-14 rounded-2xl bg-zinc-800 hover:bg-zinc-700 active:scale-95 transition flex items-center justify-center text-zinc-200" title="Cermin Horizontal">
+                    <i data-lucide="flip-horizontal-2" class="w-6 h-6"></i>
+                </button>
+            </div>
+            <p class="text-center text-[11px] text-zinc-500 mt-2">Ketuk layar teks untuk Jeda / Lanjut</p>
+        </div>
+    </div>
+
+    <!-- ==================== MODAL PANDUAN ANDROID ==================== -->
+    <div id="install-modal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-zinc-900 border border-zinc-700 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <div class="p-2 rounded-xl bg-emerald-500/20 text-emerald-400">
+                        <i data-lucide="smartphone" class="w-5 h-5"></i>
+                    </div>
+                    <h3 class="font-bold text-base">Pasang di Layar Utama</h3>
+                </div>
+                <button id="btn-close-modal" class="p-1.5 rounded-lg bg-zinc-800 text-zinc-400 hover:text-white">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <p class="text-sm text-zinc-400 leading-relaxed">
+                Agar terasa seperti aplikasi Android asli dan tampil layar penuh tanpa bilah alamat browser:
+            </p>
+            <ol class="text-sm text-zinc-200 space-y-3 bg-zinc-950/60 p-4 rounded-2xl border border-zinc-800">
+                <li class="flex gap-3">
+                    <span class="w-5 h-5 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">1</span>
+                    <span>Buka halaman ini menggunakan <strong>Google Chrome</strong> di HP Android Anda.</span>
+                </li>
+                <li class="flex gap-3">
+                    <span class="w-5 h-5 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">2</span>
+                    <span>Ketuk ikon <strong>titik tiga (⋮)</strong> di pojok kanan atas browser.</span>
+                </li>
+                <li class="flex gap-3">
+                    <span class="w-5 h-5 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">3</span>
+                    <span>Pilih <strong>"Tambahkan ke layar utama"</strong> (Add to Home screen) lalu tekan Tambah.</span>
+                </li>
+            </ol>
+            <button id="btn-ok-modal" class="w-full py-3 rounded-2xl bg-blue-600 hover:bg-blue-500 font-semibold text-white transition active:scale-95">
+                Mengerti
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // Inisialisasi ikon Lucide
+        lucide.createIcons();
+
+        // Naskah contoh default dalam Bahasa Indonesia
+        const DEFAULT_SCRIPT = `Halo semuanya! Selamat datang kembali di channel saya.
+
+Di video kali ini, kita akan membahas cara membuat konten yang menarik hanya dengan menggunakan HP Android.
+
+Banyak orang berpikir membuat video itu membutuhkan peralatan yang mahal. Padahal, dengan pencahayaan yang cukup, suara yang jelas, dan bantuan aplikasi teleprompter ini, Anda bisa berbicara di depan kamera dengan lebih percaya diri tanpa harus menghafal seluruh naskah!
+
+Jangan lupa untuk mengetuk layar jika Anda ingin menjeda teks sejenak, atau atur kecepatan gulir sesuai dengan tempo bicara Anda yang paling nyaman.
+
+Terima kasih sudah menonton, sampai jumpa di video berikutnya!`;
+
+        // State aplikasi
+        const state = {
+            isPlaying: false,
+            isCountingDown: false,
+            speed: 3.0,
+            fontSize: 36,
+            textWidth: 90,
+            mirrorH: false,
+            mirrorV: false,
+            showGuide: true,
+            useCountdown: true,
+            scrollPos: 0,
+            animationFrameId: null,
+            lastTimestamp: 0,
+            countdownTimer: null
+        };
+
+        // Elemen DOM
+        const els = {
+            editorView: document.getElementById('editor-view'),
+            prompterView: document.getElementById('prompter-view'),
+            scriptInput: document.getElementById('script-input'),
+            wordCount: document.getElementById('word-count'),
+            saveStatus: document.getElementById('save-status'),
+            
+            btnSample: document.getElementById('btn-sample'),
+            btnClearScript: document.getElementById('btn-clear-script'),
+            btnOpenPrompter: document.getElementById('btn-open-prompter'),
+            btnInstallGuide: document.getElementById('btn-install-guide'),
+            
+            scrollContainer: document.getElementById('scroll-container'),
+            textWrapper: document.getElementById('text-wrapper'),
+            prompterText: document.getElementById('prompter-text'),
+            readingGuide: document.getElementById('reading-guide'),
+            
+            btnBackEditor: document.getElementById('btn-back-editor'),
+            btnToggleGuide: document.getElementById('btn-toggle-guide'),
+            btnToggleSettings: document.getElementById('btn-toggle-settings'),
+            btnFullscreen: document.getElementById('btn-fullscreen'),
+            
+            settingsPanel: document.getElementById('settings-panel'),
+            btnCloseSettings: document.getElementById('btn-close-settings'),
+            
+            sliderSpeed: document.getElementById('slider-speed'),
+            sliderFont: document.getElementById('slider-font'),
+            sliderWidth: document.getElementById('slider-width'),
+            valSpeed: document.getElementById('val-speed'),
+            valFont: document.getElementById('val-font'),
+            valWidth: document.getElementById('val-width'),
+            
+            btnMirrorH: document.getElementById('btn-mirror-h'),
+            btnMirrorV: document.getElementById('btn-mirror-v'),
+            btnQuickMirror: document.getElementById('btn-quick-mirror'),
+            btnToggleCountdown: document.getElementById('btn-toggle-countdown'),
+            
+            btnReset: document.getElementById('btn-reset'),
+            btnPlayPause: document.getElementById('btn-play-pause'),
+            iconPlayPause: document.getElementById('icon-play-pause'),
+            textPlayPause: document.getElementById('text-play-pause'),
+            
+            countdownOverlay: document.getElementById('countdown-overlay'),
+            countdownNumber: document.getElementById('countdown-number'),
+            
+            installModal: document.getElementById('install-modal'),
+            btnCloseModal: document.getElementById('btn-close-modal'),
+            btnOkModal: document.getElementById('btn-ok-modal')
+        };
+
+        // Muat data dari LocalStorage
+        function loadFromStorage() {
+            const savedScript = localStorage.getItem('tp_script');
+            els.scriptInput.value = savedScript !== null ? savedScript : DEFAULT_SCRIPT;
+            
+            const savedSettings = localStorage.getItem('tp_settings');
+            if (savedSettings) {
+                try {
+                    const parsed = JSON.parse(savedSettings);
+                    state.speed = parsed.speed ?? 3.0;
+                    state.fontSize = parsed.fontSize ?? 36;
+                    state.textWidth = parsed.textWidth ?? 90;
+                    state.mirrorH = parsed.mirrorH ?? false;
+                    state.mirrorV = parsed.mirrorV ?? false;
+                    state.showGuide = parsed.showGuide ?? true;
+                    state.useCountdown = parsed.useCountdown ?? true;
+                } catch (e) {
+                    console.warn('Gagal membaca pengaturan tersimpan', e);
+                }
+            }
+            updateWordCount();
+            applySettingsToUI();
+        }
+
+        // Simpan pengaturan ke LocalStorage
+        function saveSettings() {
+            localStorage.setItem('tp_settings', JSON.stringify({
+                speed: state.speed,
+                fontSize: state.fontSize,
+                textWidth: state.textWidth,
+                mirrorH: state.mirrorH,
+                mirrorV: state.mirrorV,
+                showGuide: state.showGuide,
+                useCountdown: state.useCountdown
+            }));
+        }
+
+        // Simpan naskah dengan sedikit penundaan (debounce)
+        let saveTimeout;
+        function handleScriptChange() {
+            updateWordCount();
+            els.saveStatus.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400 inline-block"></span> Menyimpan...`;
+            clearTimeout(saveTimeout);
+            saveTimeout = setTimeout(() => {
+                localStorage.setItem('tp_script', els.scriptInput.value);
+                els.saveStatus.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block"></span> Tersimpan otomatis`;
+            }, 400);
+        }
+
+        // Hitung jumlah kata & estimasi durasi baca (rata-rata 130 kata/menit)
+        function updateWordCount() {
+            const text = els.scriptInput.value.trim();
+            const words = text ? text.split(/\s+/).length : 0;
+            const seconds = Math.round((words / 130) * 60);
+            const mins = Math.floor(seconds / 60);
+            const secs = seconds % 60;
+            const timeStr = mins > 0 ? `${mins}m ${secs}d` : `${secs} dtk`;
+            els.wordCount.textContent = `${words} kata • ~${timeStr}`;
+        }
+
+        // Terapkan semua pengaturan ke tampilan prompter
+        function applySettingsToUI() {
+            els.sliderSpeed.value = state.speed;
+            els.valSpeed.textContent = state.speed.toFixed(1);
+
+            els.sliderFont.value = state.fontSize;
+            els.valFont.textContent = `${state.fontSize}px`;
+            els.prompterText.style.fontSize = `${state.fontSize}px`;
+
+            els.sliderWidth.value = state.textWidth;
+            els.valWidth.textContent = `${state.textWidth}%`;
+            els.textWrapper.style.maxWidth = `${state.textWidth}%`;
+
+            // Terapkan cermin (Mirror)
+            els.prompterText.classList.remove('mirror-h', 'mirror-v', 'mirror-both');
+            if (state.mirrorH && state.mirrorV) {
+                els.prompterText.classList.add('mirror-both');
+            } else if (state.mirrorH) {
+                els.prompterText.classList.add('mirror-h');
+            } else if (state.mirrorV) {
+                els.prompterText.classList.add('mirror-v');
+            }
+
+            // Gaya tombol aktif Mirror H
+            if (state.mirrorH) {
+                els.btnMirrorH.classList.add('bg-blue-600/20', 'border-blue-500', 'text-blue-400');
+                els.btnQuickMirror.classList.add('bg-blue-600', 'text-white');
+                els.btnQuickMirror.classList.remove('bg-zinc-800', 'text-zinc-200');
+            } else {
+                els.btnMirrorH.classList.remove('bg-blue-600/20', 'border-blue-500', 'text-blue-400');
+                els.btnQuickMirror.classList.remove('bg-blue-600', 'text-white');
+                els.btnQuickMirror.classList.add('bg-zinc-800', 'text-zinc-200');
+            }
+
+            // Gaya tombol aktif Mirror V
+            if (state.mirrorV) {
+                els.btnMirrorV.classList.add('bg-blue-600/20', 'border-blue-500', 'text-blue-400');
+            } else {
+                els.btnMirrorV.classList.remove('bg-blue-600/20', 'border-blue-500', 'text-blue-400');
+            }
+
+            // Garis panduan baca
+            if (state.showGuide) {
+                els.readingGuide.classList.remove('hidden');
+                els.btnToggleGuide.classList.add('bg-blue-600/90', 'border-blue-400/50');
+                els.btnToggleGuide.classList.remove('bg-zinc-900/90', 'border-zinc-700/80');
+            } else {
+                els.readingGuide.classList.add('hidden');
+                els.btnToggleGuide.classList.remove('bg-blue-600/90', 'border-blue-400/50');
+                els.btnToggleGuide.classList.add('bg-zinc-900/90', 'border-zinc-700/80');
+            }
+
+            // Toggle countdown
+            if (state.useCountdown) {
+                els.btnToggleCountdown.classList.add('bg-blue-600/20', 'border-blue-500', 'text-blue-400');
+                els.btnToggleCountdown.classList.remove('bg-zinc-800', 'border-zinc-700', 'text-zinc-400');
+                els.btnToggleCountdown.querySelector('span').textContent = '3-2-1: ON';
+            } else {
+                els.btnToggleCountdown.classList.remove('bg-blue-600/20', 'border-blue-500', 'text-blue-400');
+                els.btnToggleCountdown.classList.add('bg-zinc-800', 'border-zinc-700', 'text-zinc-400');
+                els.btnToggleCountdown.querySelector('span').textContent = '3-2-1: OFF';
+            }
+        }
+
+        // Buka Mode Prompter
+        function openPrompter() {
+            const script = els.scriptInput.value.trim();
+            if (!script) {
+                els.scriptInput.focus();
+                return;
+            }
+            els.prompterText.textContent = script;
+            els.editorView.classList.add('hidden');
+            els.prompterView.classList.remove('hidden');
+            els.prompterView.classList.add('flex');
+            resetPrompter();
+        }
+
+        // Kembali ke Editor
+        function backToEditor() {
+            stopScrolling();
+            cancelCountdown();
+            els.settingsPanel.classList.add('hidden');
+            els.prompterView.classList.add('hidden');
+            els.prompterView.classList.remove('flex');
+            els.editorView.classList.remove('hidden');
+        }
+
+        // Logika Gulir Halus (requestAnimationFrame)
+        function scrollLoop(timestamp) {
+            if (!state.isPlaying) return;
+            if (!state.lastTimestamp) state.lastTimestamp = timestamp;
+            
+            const delta = timestamp - state.lastTimestamp;
+            state.lastTimestamp = timestamp;
+
+            // Kecepatan dalam piksel per detik (skala nyaman)
+            const pxPerSecond = state.speed * 22;
+            state.scrollPos += (pxPerSecond * delta) / 1000;
+            els.scrollContainer.scrollTop = state.scrollPos;
+
+            // Berhenti otomatis jika sudah sampai akhir
+            const maxScroll = els.scrollContainer.scrollHeight - els.scrollContainer.clientHeight;
+            if (state.scrollPos >= maxScroll) {
+                stopScrolling();
+                return;
+            }
+
+            state.animationFrameId = requestAnimationFrame(scrollLoop);
+        }
+
+        function startScrolling() {
+            state.scrollPos = els.scrollContainer.scrollTop;
+            state.isPlaying = true;
+            state.lastTimestamp = 0;
+            els.settingsPanel.classList.add('hidden');
+            updatePlayButtonUI();
+            state.animationFrameId = requestAnimationFrame(scrollLoop);
+        }
+
+        function stopScrolling() {
+            state.isPlaying = false;
+            if (state.animationFrameId) {
+                cancelAnimationFrame(state.animationFrameId);
+                state.animationFrameId = null;
+            }
+            updatePlayButtonUI();
+        }
+
+        function cancelCountdown() {
+            if (state.countdownTimer) {
+                clearInterval(state.countdownTimer);
+                state.countdownTimer = null;
+            }
+            state.isCountingDown = false;
+            els.countdownOverlay.classList.add('hidden');
+        }
+
+        // Mulai dengan atau tanpa hitung mundur 3-2-1
+        function togglePlayPause() {
+            if (state.isCountingDown) {
+                cancelCountdown();
+                return;
+            }
+
+            if (state.isPlaying) {
+                stopScrolling();
+            } else {
+                if (state.useCountdown && els.scrollContainer.scrollTop < 10) {
+                    startCountdown();
+                } else {
+                    startScrolling();
+                }
+            }
+        }
+
+        function startCountdown() {
+            state.isCountingDown = true;
+            let count = 3;
+            els.settingsPanel.classList.add('hidden');
+            els.countdownNumber.textContent = count;
+            els.countdownOverlay.classList.remove('hidden');
+
+            // Reset animasi pop
+            els.countdownNumber.classList.remove('animate-pop');
+            void els.countdownNumber.offsetWidth;
+            els.countdownNumber.classList.add('animate-pop');
+
+            state.countdownTimer = setInterval(() => {
+                count--;
+                if (count > 0) {
+                    els.countdownNumber.textContent = count;
+                    els.countdownNumber.classList.remove('animate-pop');
+                    void els.countdownNumber.offsetWidth;
+                    els.countdownNumber.classList.add('animate-pop');
+                } else {
+                    cancelCountdown();
+                    startScrolling();
+                }
+            }, 900);
+        }
+
+        function resetPrompter() {
+            stopScrolling();
+            cancelCountdown();
+            state.scrollPos = 0;
+            els.scrollContainer.scrollTop = 0;
+        }
+
+        function updatePlayButtonUI() {
+            if (state.isPlaying) {
+                els.textPlayPause.textContent = 'Jeda';
+                els.btnPlayPause.classList.replace('bg-blue-600', 'bg-amber-500');
+                els.btnPlayPause.classList.replace('hover:bg-blue-500', 'hover:bg-amber-400');
+                els.iconPlayPause.setAttribute('data-lucide', 'pause');
+            } else {
+                els.textPlayPause.textContent = 'Mulai';
+                els.btnPlayPause.classList.replace('bg-amber-500', 'bg-blue-600');
+                els.btnPlayPause.classList.replace('hover:bg-amber-400', 'hover:bg-blue-500');
+                els.iconPlayPause.setAttribute('data-lucide', 'play');
+            }
+            lucide.createIcons();
+        }
+
+        // Toggle Fullscreen
+        function toggleFullscreen() {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(() => {});
+            } else {
+                document.exitFullscreen().catch(() => {});
+            }
+        }
+
+        // ==================== EVENT LISTENERS ====================
+        els.scriptInput.addEventListener('input', handleScriptChange);
+
+        els.btnSample.addEventListener('click', () => {
+            els.scriptInput.value = DEFAULT_SCRIPT;
+            handleScriptChange();
+        });
+
+        els.btnClearScript.addEventListener('click', () => {
+            els.scriptInput.value = '';
+            handleScriptChange();
+            els.scriptInput.focus();
+        });
+
+        els.btnOpenPrompter.addEventListener('click', openPrompter);
+        els.btnBackEditor.addEventListener('click', backToEditor);
+
+        els.btnPlayPause.addEventListener('click', togglePlayPause);
+        els.btnReset.addEventListener('click', resetPrompter);
+
+        // Ketuk area teks untuk Jeda / Lanjut
+        els.scrollContainer.addEventListener('click', (e) => {
+            if (!els.settingsPanel.classList.contains('hidden')) {
+                els.settingsPanel.classList.add('hidden');
+                return;
+            }
+            togglePlayPause();
+        });
+
+        // Sinkronisasi posisi gulir manual oleh pengguna
+        els.scrollContainer.addEventListener('scroll', () => {
+            if (!state.isPlaying) {
+                state.scrollPos = els.scrollContainer.scrollTop;
+            }
+        }, { passive: true });
+
+        // Pengaturan
+        els.btnToggleSettings.addEventListener('click', () => {
+            els.settingsPanel.classList.toggle('hidden');
+        });
+        els.btnCloseSettings.addEventListener('click', () => {
+            els.settingsPanel.classList.add('hidden');
+        });
+
+        els.sliderSpeed.addEventListener('input', (e) => {
+            state.speed = parseFloat(e.target.value);
+            els.valSpeed.textContent = state.speed.toFixed(1);
+            saveSettings();
+        });
+
+        els.sliderFont.addEventListener('input', (e) => {
+            state.fontSize = parseInt(e.target.value);
+            els.valFont.textContent = `${state.fontSize}px`;
+            els.prompterText.style.fontSize = `${state.fontSize}px`;
+            saveSettings();
+        });
+
+        els.sliderWidth.addEventListener('input', (e) => {
+            state.textWidth = parseInt(e.target.value);
+            els.valWidth.textContent = `${state.textWidth}%`;
+            els.textWrapper.style.maxWidth = `${state.textWidth}%`;
+            saveSettings();
+        });
+
+        // Toggle Mirror H & V
+        const toggleMirrorH = () => {
+            state.mirrorH = !state.mirrorH;
+            applySettingsToUI();
+            saveSettings();
+        };
+        els.btnMirrorH.addEventListener('click', toggleMirrorH);
+        els.btnQuickMirror.addEventListener('click', toggleMirrorH);
+
+        els.btnMirrorV.addEventListener('click', () => {
+            state.mirrorV = !state.mirrorV;
+            applySettingsToUI();
+            saveSettings();
+        });
+
+        // Toggle Garis Panduan Baca
+        els.btnToggleGuide.addEventListener('click', () => {
+            state.showGuide = !state.showGuide;
+            applySettingsToUI();
+            saveSettings();
+        });
+
+        // Toggle Hitung Mundur
+        els.btnToggleCountdown.addEventListener('click', () => {
+            state.useCountdown = !state.useCountdown;
+            applySettingsToUI();
+            saveSettings();
+        });
+
+        // Fullscreen
+        els.btnFullscreen.addEventListener('click', toggleFullscreen);
+
+        // Modal Panduan Android
+        els.btnInstallGuide.addEventListener('click', () => els.installModal.classList.remove('hidden'));
+        els.btnCloseModal.addEventListener('click', () => els.installModal.classList.add('hidden'));
+        els.btnOkModal.addEventListener('click', () => els.installModal.classList.add('hidden'));
+
+        // Inisialisasi saat halaman dimuat
+        loadFromStorage();
+    </script>
+</body>
+</html>
